@@ -1,5 +1,5 @@
-const V = 'property-tracker-v2';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'viz.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/three/three.min.js', 'fonts/outfit-400.woff2', 'fonts/outfit-500.woff2', 'fonts/outfit-600.woff2', 'fonts/outfit-700.woff2', 'fonts/cormorant-600.woff2', 'fonts/cormorant-700.woff2'];
+const V = 'property-tracker-v3';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'viz.js', 'motion.js', 'ai.js', 'extras.js', 'manifest.webmanifest', 'icons/logo-96.png', 'icons/favicon-48.png', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'fonts/urdu-nastaliq.woff2', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/three/three.min.js', 'fonts/outfit-400.woff2', 'fonts/outfit-500.woff2', 'fonts/outfit-600.woff2', 'fonts/outfit-700.woff2', 'fonts/cormorant-600.woff2', 'fonts/cormorant-700.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'pt-tiles' && k !== 'pt-news').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
