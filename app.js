@@ -243,9 +243,13 @@ async function fillNews() {
 const NAV = [['#/', 'Home', 'home'], ['#/properties', 'Properties', 'list'], ['#/ai', 'AI', 'ai'], ['#/plans', 'Plans', 'plan'], ['#/settings', 'Settings', 'gear']];
 const emptyArt = '<svg viewBox="0 0 120 120"><defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fe3a0"/><stop offset="1" stop-color="#2b8cc4"/></linearGradient></defs><circle cx="60" cy="60" r="54" fill="#131a27" stroke="#232e42"/><path d="M26 62 60 32l34 30v28a3 3 0 0 1-3 3H69V72H51v21H29a3 3 0 0 1-3-3z" fill="url(#eg)"/><circle cx="86" cy="34" r="6" fill="#f2c46d"/></svg>';
 const emptyCard = (title, text, cta) => `<div class="card empty">${emptyArt}<h2>${title}</h2><p>${text}</p>${cta}</div>`;
-const sampleHero = () => `<section class="sample-hero"><div class="viz-hero sample" data-viz="sample" data-sample="1"><span class="viz-tag">Sample visual · not your data</span></div>
-  <div class="sh-copy"><div class="sh-in lbl" style="--d:1">Jaidad · جائیداد</div><h1 class="sh-in" style="--d:2">Your portfolio,<br><em>beautifully tracked.</em></h1><p class="sh-in" style="--d:4">Plots drawn to scale, values in PKR, GBP and USD, instalments and documents — all kept privately on this device.</p>
+const sampleHero = (kind = 'home') => {
+  const title = kind === 'props' ? 'Your properties,<br><em>all in one place.</em>' : 'Your portfolio,<br><em>beautifully tracked.</em>';
+  const sub = kind === 'props' ? 'Add a house, plot, flat, shop or land. Everything stays privately on this device.' : 'Plots drawn to scale, values in PKR, GBP and USD, instalments and documents — all kept privately on this device.';
+  return `<section class="sample-hero"><div class="viz-hero sample" data-viz="sample" data-sample="1"><span class="viz-tag">Sample visual · not your data</span></div>
+  <div class="sh-copy"><div class="sh-in lbl" style="--d:1">Jaidad · جائیداد</div><h1 class="sh-in" style="--d:2">${title}</h1><p class="sh-in" style="--d:4">${sub}</p>
   <div class="row wrap sh-in" style="--d:6"><button class="btn cta" data-act="addProp">Add your first property<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="btn ghost" data-act="import">Import backup</button></div></div></section>`;
+};
 const addBtn = '<button class="btn pri" data-act="addProp">' + ico('plus') + 'Add property</button>';
 
 function propCard(p) {
@@ -275,12 +279,14 @@ function rateLine() {
   return parts.length ? parts.join(' · ') + (RATES && !(ST.override.GBP > 0 && ST.override.USD > 0) ? ' · live rate, updated ' + new Date(RATES.t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '') : 'No exchange rate yet — connect once, or set rates in Settings.';
 }
 function vProps() {
-  return `${S.props.length ? `<div class="sec-h" style="margin-top:4px"><h2>Properties</h2><div class="row"><a class="btn sm" href="#/map">${ico('map')}Map</a><button class="btn sm pri" data-act="addProp">${ico('plus')}Add property</button></div></div>` : ''}` + (S.props.length ? `<div class="grid g2">${S.props.map(propCard).join('')}</div>` : sampleHero());
+  return `${S.props.length ? `<div class="sec-h" style="margin-top:4px"><h2>Properties</h2><div class="row"><a class="btn sm" href="#/map">${ico('map')}Map</a><button class="btn sm pri" data-act="addProp">${ico('plus')}Add property</button></div></div>` : ''}` + (S.props.length ? `<div class="grid g2">${S.props.map(propCard).join('')}</div>` : sampleHero('props'));
 }
 function vMap() {
   const withLoc = S.props.filter(p => p.lat != null);
   if (!withLoc.length) return emptyCard('No locations yet', 'Open a property and set its location on the map. All your pins will show up here.', S.props.length ? '<a class="btn pri" href="#/properties">Choose a property</a>' : addBtn);
+  const mapTok = RT.tok;
   setTimeout(() => {
+    if (mapTok !== RT.tok || !document.getElementById('map-all')) return;
     killMap(); curMap = mkMap('map-all'); const b = [];
     withLoc.forEach(p => { L.marker([p.lat, p.lng], { icon: PIN() }).addTo(curMap).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.city || '')}<br>${money(curVal(p))}<br><a href="#/property/${p.id}">Open</a> · <a target="_blank" rel="noopener" href="${gmaps(p)}">Directions</a>`); b.push([p.lat, p.lng]); });
     b.length === 1 ? curMap.setView(b[0], 14) : curMap.fitBounds(b, { padding: [40, 40] });
@@ -324,7 +330,7 @@ function vProperty(id, tab = 'overview') {
     const pls = plansOf(id);
     body = pls.length ? pls.map(pl => planCard(pl, true)).join('') + `<div style="margin-top:14px"><button class="btn" data-act="addPlan" data-id="${id}">${ico('plus')}Add another plan</button></div>` : emptyCard('No instalment plan', 'Buying a plot on instalments? Set up the down payment, schedule and balloon payments, then tick them off as you pay.', `<button class="btn pri" data-act="addPlan" data-id="${id}">${ico('plus')}Create instalment plan</button>`);
   } else if (tab === 'location') {
-    if (p.lat != null) { setTimeout(() => { killMap(); curMap = mkMap('map-one', [p.lat, p.lng], 15); L.marker([p.lat, p.lng], { icon: PIN() }).addTo(curMap); }, 0); }
+    if (p.lat != null) { const mapTok = RT.tok; setTimeout(() => { if (mapTok !== RT.tok || !document.getElementById('map-one')) return; killMap(); curMap = mkMap('map-one', [p.lat, p.lng], 15); L.marker([p.lat, p.lng], { icon: PIN() }).addTo(curMap); }, 0); }
     body = p.lat != null ? `<div id="map-one" class="map"></div><div class="row wrap" style="margin-top:12px"><a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">Open in Google Maps</a><button class="btn" data-act="editProp" data-id="${p.id}">Change location</button><span class="mut xs">${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span></div>` : emptyCard('No location saved', 'Pin this property on the map to find it quickly and see it on the all-properties map.', `<button class="btn pri" data-act="editProp" data-id="${p.id}">Set location</button>`);
   }
   const pd = plotDims(p);
@@ -372,48 +378,114 @@ function renderNav() {
   $$('#dock a').forEach(a => a.classList.toggle('on', a.dataset.v === k));
   if (typeof Motion !== 'undefined') Motion.sync(k);
 }
+function currentPane() { return $('#stage .pane.is-current') || $('#view'); }
 function bindSwipe() {
   if (bindSwipe.on) return; bindSwipe.on = true;
-  const root = $('#col'), HREF = ['#/', '#/properties', '#/ai', '#/plans', '#/settings'];
+  const root = $('#stage') || $('#col'), HREF = ['#/', '#/properties', '#/ai', '#/plans', '#/settings'];
   let x0 = 0, y0 = 0, t0 = 0, track = false, horiz = false, from = 0, lastX = 0;
   const ignore = ev => ev.target.closest('.map, .leaflet-container, .viz-hero, .viz-mini, canvas, input, textarea, select, .tabs, .sheet, #dock, .seg, .chart, .chat-composer, .md-t, #lock, #modal-root, .drawer');
+  const pane = () => currentPane();
+  const clearDrag = () => { const v = pane(); if (v) { v.style.transition = ''; v.style.transform = ''; v.style.opacity = ''; } };
   root.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse' || ignore(ev) || ev.isPrimary === false) return; x0 = lastX = ev.clientX; y0 = ev.clientY; t0 = Date.now(); track = true; horiz = false; from = tabIndex(); }, { passive: true });
   root.addEventListener('pointermove', ev => {
     if (!track) return; const dx = ev.clientX - x0, dy = ev.clientY - y0;
     if (!horiz) { if (Math.abs(dx) + Math.abs(dy) < 12) return; if (Math.abs(dx) < Math.abs(dy) * 1.2) { track = false; return; } horiz = true; try { root.setPointerCapture(ev.pointerId); } catch { } }
     lastX = ev.clientX; const rubber = (from === 0 && dx > 0) || (from === 4 && dx < 0) ? .3 : 1;
-    const v = $('#view'); v.style.transition = 'none'; v.style.transform = `translateX(${dx * rubber}px)`; v.style.opacity = String(1 - Math.min(.5, Math.abs(dx) / 500));
-  });
+    const v = pane(); if (!v) return; v.style.transition = 'none'; v.style.transform = `translateX(${dx * rubber}px)`; v.style.opacity = String(1 - Math.min(.35, Math.abs(dx) / 700));
+  }, { passive: true });
   const end = ev => {
-    if (!track) return; track = false; const dx = (ev.clientX || lastX) - x0, dt = Date.now() - t0, v = $('#view');
+    if (!track) return; track = false; const dx = (ev.clientX || lastX) - x0, dt = Date.now() - t0;
     const go = horiz && (Math.abs(dx) > 56 || (Math.abs(dx) > 28 && Math.abs(dx) / Math.max(dt, 1) > .45));
     let dest = from; if (go) dest = dx < 0 ? Math.min(from + 1, 4) : Math.max(from - 1, 0);
-    v.style.transition = 'transform .38s cubic-bezier(.2,.9,.3,1), opacity .3s'; v.style.opacity = '';
-    if (dest !== from) location.hash = HREF[dest]; else v.style.transform = '';
+    if (dest !== from) { location.hash = HREF[dest]; } else { clearDrag(); }
   };
-  root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end);
+  root.addEventListener('pointerup', end); root.addEventListener('pointercancel', ev => { end(ev); clearDrag(); });
+  bindSwipe.clear = clearDrag;
 }
 
-let RT = { idx: null };
-async function render(anim = false) {
-  killMap(); if (typeof Viz !== 'undefined') Viz.detachAll();
-  thumbURLs.forEach(URL.revokeObjectURL); thumbURLs = [];
-  const h = location.hash.replace(/^#\/?/, '').split('/'), r = h[0] || '';
+let RT = { idx: null, tok: 0, seen: new Set(), pending: null };
+function pinDock() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const gap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  document.documentElement.style.setProperty('--vv-bottom', gap + 'px');
+}
+function paneHtml(r, h) {
+  switch (r) { case 'properties': return vProps(); case 'map': return vMap(); case 'ai': return typeof vAI === 'function' ? vAI() : ''; case 'plans': return vPlans(); case 'settings': return vSettings(); case 'property': return vProperty(h[1], h[2]); default: return vDashboard(); }
+}
+function paintPane(el, tok) {
+  bindCharts(el);
+  if (deferredInstall) { const i = $('#inst', el); if (i) i.hidden = false; }
+  $$('[data-thumb]', el).forEach(async node => { if (tok !== RT.tok) return; const b = await DB.get('blobs', node.dataset.thumb); const d = S.docs.find(x => x.id === node.dataset.thumb); if (tok !== RT.tok) return; if (b && d?.mime.startsWith('image/')) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); node.style.backgroundImage = `url(${u})`; node.textContent = ''; } });
+  $$('[data-photo]', el).forEach(async node => { if (tok !== RT.tok) return; const b = await DB.get('blobs', node.dataset.photo); if (tok !== RT.tok) return; if (b) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); node.style.backgroundImage = `url(${u})`; node.classList.add('photo'); } });
+}
+function retirePane(el) {
+  if (!el) return;
+  try { if (typeof Viz !== 'undefined' && el.querySelector('.viz-hero canvas, .viz-hero.sample')) Viz.detachAll(); } catch (e) {}
+  if (el.querySelector('.map, .leaflet-container')) killMap();
+  el.remove();
+}
+function afterPane(el, r, h, tok) {
+  if (tok !== RT.tok) return;
+  const stage = $('#stage'); if (stage) stage.scrollTop = 0;
+  requestAnimationFrame(() => {
+    if (tok !== RT.tok) return;
+    if (typeof Viz !== 'undefined') Viz.mount(el);
+    if (typeof fillNews === 'function') fillNews();
+    if (r === 'ai' && typeof aiAfterRender === 'function') aiAfterRender();
+    if (r === 'property' && typeof propOpened === 'function') propOpened(h[1]);
+  });
+}
+function render(anim = false) {
+  const tok = ++RT.tok;
+  if (RT.pending) { try { RT.pending.cancel(); } catch (e) {} RT.pending = null; }
+  if (typeof bindSwipe.clear === 'function') bindSwipe.clear();
+  const h = location.hash.replace(/^#\/?/, '').split('/'), r = h[0] || '', key = r || 'home';
   const idx = tabIndex(), dir = RT.idx == null ? 0 : Math.sign(idx - RT.idx); RT.idx = idx;
   renderNav();
   $('#seg').innerHTML = CURS.map(c => `<button data-act="cur" data-c="${c}" class="${cx() === c ? 'on' : ''}" aria-pressed="${cx() === c}">${c}</button>`).join('');
   $('#lockbtn').hidden = !ST.pinHash; $('#lockbtn').innerHTML = ico('lock');
-  let html;
-  switch (r) { case 'properties': html = vProps(); break; case 'map': html = vMap(); break; case 'ai': html = typeof vAI === 'function' ? vAI() : ''; break; case 'plans': html = vPlans(); break; case 'settings': html = vSettings(); break; case 'property': html = vProperty(h[1], h[2]); break; default: html = vDashboard(); }
-  const v = $('#view'); v.style.transition = 'none'; v.style.transform = ''; v.style.opacity = ''; v.innerHTML = html; v.classList.toggle('chat-view', r === 'ai');
-  bindCharts(v);
-  if (deferredInstall) { const i = $('#inst'); if (i) i.hidden = false; }
-  $$('[data-thumb]').forEach(async el => { const b = await DB.get('blobs', el.dataset.thumb); const d = S.docs.find(x => x.id === el.dataset.thumb); if (b && d?.mime.startsWith('image/')) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); el.style.backgroundImage = `url(${u})`; el.textContent = ''; } });
-  $$('[data-photo]').forEach(async el => { const b = await DB.get('blobs', el.dataset.photo); if (b) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); el.style.backgroundImage = `url(${u})`; el.classList.add('photo'); } });
-  if (anim) { Motion.pageIn(v, dir); Motion.stagger(v); Motion.countUps(v); }
-  requestAnimationFrame(() => { if (typeof Viz !== 'undefined') Viz.mount(v); if (typeof fillNews === 'function') fillNews(); if (r === 'ai' && typeof aiAfterRender === 'function') aiAfterRender(); if (r === 'property' && typeof propOpened === 'function') propOpened(h[1]); });
+  const html = paneHtml(r, h);
+  const stage = $('#stage');
+  const prev = currentPane();
+  const first = !RT.seen.has(key); RT.seen.add(key);
+  const reduce = !anim || (window.ST && ST.reduceMotion) || !prev || !prev.childNodes.length;
+  const next = document.createElement('main');
+  next.className = 'pane is-current' + (r === 'ai' ? ' chat-view' : '') + (first && anim ? ' is-first' : '');
+  next.innerHTML = html;
+  // only the current pane keeps #view (legacy selectors)
+  if (prev && prev.id === 'view') prev.removeAttribute('id');
+  next.id = 'view';
+  // drop any leftover mid-transition panes immediately (latest wins)
+  if (stage) $$('.pane', stage).forEach(p => { if (p !== prev) { p.getAnimations?.().forEach(a => a.cancel()); retirePane(p); } });
+  if (prev) prev.classList.remove('is-current');
+  (stage || prev.parentNode).appendChild(next);
+  if (stage) stage.scrollTop = 0;
+  paintPane(next, tok);
+  const finish = () => {
+    if (tok !== RT.tok) { retirePane(next); return; }
+    retirePane(prev);
+    next.style.opacity = ''; next.style.transform = '';
+    afterPane(next, r, h, tok);
+  };
+  if (reduce || !Motion.cross) {
+    finish();
+    if (anim && first && typeof Motion.stagger === 'function') Motion.stagger(next);
+    if (anim && typeof Motion.countUps === 'function') Motion.countUps(next);
+    return;
+  }
+  RT.pending = Motion.cross(prev, next, dir, () => { RT.pending = null; finish(); });
+  if (first) Motion.stagger(next);
+  Motion.countUps(next);
+  // mount 3D after the incoming pane is on screen (avoid tearing down the outgoing hero mid-fade)
+  requestAnimationFrame(() => { if (tok === RT.tok && typeof fillNews === 'function') fillNews(); });
 }
-addEventListener('hashchange', () => { render(true); scrollTo(0, 0); });
+addEventListener('hashchange', () => { render(true); });
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', pinDock);
+  visualViewport.addEventListener('scroll', pinDock);
+  pinDock();
+}
 
 async function refresh(anim = false) { await loadAll(); render(anim); }
 

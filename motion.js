@@ -106,18 +106,43 @@ function dockPaint(v) {
 }
 
 
-/* page transition / stagger / count-ups (Jaidad; not part of the dock port) */
+/* page transition / stagger / count-ups */
 const off = () => !!(window.ST && ST.reduceMotion);
 const EASE = 'cubic-bezier(.2,.9,.3,1)';
-function pageIn(el, dir) {
-  if (off() || !el.animate) return;
-  el.getAnimations?.().forEach(a => a.cancel());
-  el.animate([{ opacity: 0, transform: dir ? `translateX(${dir * 34}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: EASE });
+function pageIn(el, dir) { /* kept as a no-op-safe helper; render uses cross() */ if (off() || !el?.animate) return; }
+/* Crossfade/slide: new pane is already in the DOM (visible underneath). Old pane
+   fades/slides out, new slides in. Interruptible — cancel() + onDone. Never blanks. */
+function cross(prev, next, dir, onDone) {
+  const done = () => { try { onDone && onDone(); } catch (e) {} };
+  if (off() || !next?.animate) { if (prev) prev.remove(); done(); return { cancel() {} }; }
+  const d = dir || 0, dur = 240, ease = EASE;
+  const fromX = d ? d * 22 : 0, toX = d ? -d * 16 : 0;
+  next.getAnimations?.().forEach(a => a.cancel());
+  prev?.getAnimations?.().forEach(a => a.cancel());
+  if (prev) prev.classList.add('is-leaving');
+  // Incoming pane stays fully opaque so the old page never uncovers a blank.
+  const a2 = next.animate(
+    [{ transform: fromX ? `translateX(${fromX}px)` : 'translateY(8px)' }, { transform: 'none' }],
+    { duration: dur, easing: ease, fill: 'forwards' });
+  const a1 = prev && prev.animate
+    ? prev.animate(
+      [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${toX}px)` }],
+      { duration: dur, easing: ease, fill: 'forwards' })
+    : null;
+  let finished = false, cancelled = false;
+  const finish = () => {
+    if (finished) return; finished = true;
+    a1?.cancel(); a2.cancel();
+    next.style.opacity = ''; next.style.transform = '';
+    if (!cancelled) done();
+  };
+  (a2.finished ? a2.finished : Promise.resolve()).then(finish).catch(finish);
+  return { cancel() { cancelled = true; finish(); } };
 }
 function stagger(root) {
   if (off() || !root.animate) return;
   const els = [...root.querySelectorAll('.card, .pcard, .stat, .sec-h, .tabs, .chip, .viz-hero')].filter(e => !e.closest('#modal-root'));
-  els.slice(0, 18).forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateY(16px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 48, easing: EASE, fill: 'backwards' }));
+  els.slice(0, 18).forEach((e, i) => e.animate([{ transform: 'translateY(10px)' }, { transform: 'none' }], { duration: 400, delay: i * 28, easing: EASE, fill: 'none' }));
 }
 function countUps(root) {
   const els = [...root.querySelectorAll('[data-cu]')];
@@ -132,5 +157,5 @@ function countUps(root) {
   };
   requestAnimationFrame(tick);
 }
-const Motion = { sync: dockSync, pageIn, stagger, countUps, nudge: dockResize };
+const Motion = { sync: dockSync, pageIn, cross, stagger, countUps, nudge: dockResize };
 window.Motion = Motion;

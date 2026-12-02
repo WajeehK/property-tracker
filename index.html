@@ -8,7 +8,9 @@
 <meta name="theme-color" content="#000000">
 <style>
   html,body{margin:0;background:#000;color:#f4f1ea}
-  .dock{position:fixed;z-index:40;left:14px;right:14px;bottom:12px;display:flex;align-items:stretch;height:64px;padding:6px;box-sizing:border-box;border-radius:999px}
+  html,body{height:100%;overflow:hidden;background:#000;-webkit-tap-highlight-color:transparent}
+  .dock{position:fixed;z-index:40;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;align-items:stretch;height:64px;padding:6px;box-sizing:border-box;border-radius:999px;-webkit-tap-highlight-color:transparent}
+  .dock a,.dock a:focus,.dock a:focus-visible,.dock a:active{outline:none;-webkit-tap-highlight-color:transparent}
   .dock a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;color:#8d8a84;text-decoration:none;font-size:10.5px;font-weight:500}
   .dock a svg{width:21px;height:21px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .dock a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -26,34 +28,34 @@
 <link rel="icon" href="icons/favicon-48.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <div id="app">
-  <nav class="dock" id="dock" aria-label="Main">
+  <div id="col">
+    <header id="top">
+      <a class="brand" href="#/"><img src="icons/logo-96.png" alt="" width="32" height="32"><span><span class="la">Jaidad</span> <span class="ur" lang="ur" dir="rtl">جائیداد</span></span></a>
+      <div id="top-r"><button id="lockbtn" class="icon-btn" hidden aria-label="Lock app"></button><div id="seg" class="seg" role="group" aria-label="Currency"></div></div>
+    </header>
+    <div id="stage"><main id="view" class="pane is-current"></main></div>
+  </div>
+</div>
+<nav class="dock" id="dock" aria-label="Main">
   <a href="#/" data-v="home"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
   <a href="#/properties" data-v="properties"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Properties</span></a>
   <a href="#/ai" data-v="ai"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>AI</span></a>
   <a href="#/plans" data-v="plans"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M8 15l2.5 2.5L16 13"/></svg><span>Plans</span></a>
   <a href="#/settings" data-v="settings"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
 </nav>
-  <div id="col">
-    <header id="top">
-      <a class="brand" href="#/"><img src="icons/logo-96.png" alt="" width="32" height="32"><span><span class="la">Jaidad</span> <span class="ur" lang="ur" dir="rtl">جائیداد</span></span></a>
-      <div id="top-r"><button id="lockbtn" class="icon-btn" hidden aria-label="Lock app"></button><div id="seg" class="seg" role="group" aria-label="Currency"></div></div>
-    </header>
-    <main id="view"></main>
-  </div>
-</div>
 <div id="modal-root"></div>
 <div id="lock" hidden></div>
 <div id="toast" role="status"></div>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/three/three.min.js"></script>
-<script src="viz.js?v=5"></script>
-<script src="motion.js?v=5"></script>
-<script src="ai.js?v=5"></script>
-<script src="extras.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="viz.js?v=6"></script>
+<script src="motion.js?v=6"></script>
+<script src="ai.js?v=6"></script>
+<script src="extras.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
