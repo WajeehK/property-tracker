@@ -367,9 +367,10 @@ function tabKey() {
   return { '': 'home', properties: 'properties', property: 'properties', map: 'properties', ai: 'ai', plans: 'plans', settings: 'settings' }[h] || 'home';
 }
 function renderNav() {
-  const k = tabKey();
+  const k = tabKey(), dock = document.getElementById('dock');
+  if (!dock) return;
   $$('#dock a').forEach(a => a.classList.toggle('on', a.dataset.v === k));
-  Motion.sync(k);
+  if (typeof Motion !== 'undefined') Motion.sync(k);
 }
 function bindSwipe() {
   if (bindSwipe.on) return; bindSwipe.on = true;
@@ -596,5 +597,4 @@ $('#lockbtn').onclick = lockNow;
   navigator.storage?.persist?.();
   render(true); lockNow(); bindSwipe();
   refreshRates().then(() => render(false));
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
