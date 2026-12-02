@@ -334,6 +334,21 @@ const EXTRA_ACT = {
   async aiSaveKey() { const c = aiFormCfg(); if (c.key && !AI.resolve(c)) return aiMsg('Key format not recognised — choose a provider.', true); Object.assign(AIS.cfg, c); await aiSaveCfg(); aiMsg('Saved on this device.'); toast('AI key saved'); const k = $('#ai-key'); if (k) k.value = ''; render(false); },
   async aiRemoveKey() { if (!await confirmBox('Remove the saved API key from this device?', 'Remove')) return; AIS.cfg.key = ''; await aiSaveCfg(); render(false); toast('Key removed'); },
   async aiModels() { try { const ids = await AI.listModels(aiFormCfg()); $('#ai-models').innerHTML = ids.slice(0, 200).map(i => `<option value="${esc(i)}">`).join(''); aiMsg(ids.length + ' models loaded — pick one in the Model box.'); } catch (e) { aiMsg('Couldn’t load models: ' + e.message, true); } },
-  async aiTest() { const c = aiFormCfg(); if (!AI.resolve(c)) return aiMsg('Enter a key first.', true); aiMsg('Testing…'); try { const o = await AI.call(c, 'Reply with the single word OK.', [{ role: 'user', text: 'ping' }], []); aiMsg('Works ✓ — ' + AI.PROVIDERS[AI.resolve(c).prov].name + ' replied “' + (o.text || '').slice(0, 30).trim() + '”'); } catch (e) { aiMsg(e.message, true); } }
+  async aiTest() { const c = aiFormCfg(); if (!AI.resolve(c)) return aiMsg('Enter a key first.', true); aiMsg('Testing…'); try { const o = await AI.call(c, 'Reply with the single word OK.', [{ role: 'user', text: 'ping' }], []); aiMsg('Works ✓ — ' + AI.PROVIDERS[AI.resolve(c).prov].name + ' replied “' + (o.text || '').slice(0, 30).trim() + '”'); } catch (e) { aiMsg(e.message, true); } },
+  expandWhy(d, el) { const on = el.classList.toggle('open'); el.setAttribute('aria-expanded', on ? 'true' : 'false'); },
+  async marketSummary(d) {
+    const p = propOf(d.id); if (!p) return;
+    if (!aiReady()) { toast('Add an AI key in Settings first'); location.hash = '#/settings'; return; }
+    const box = $('#mkt-sum'); if (!box) return;
+    box.hidden = false;
+    box.innerHTML = `<p class="mut sm"><span class="pill ai">AI estimate</span> Looking up asking-price ranges…</p>`;
+    try {
+      const facts = { society_or_city: p.city || 'unknown', type: TYPES[p.type][1], size: p.size ? `${p.size} ${p.unit}` : 'unknown' };
+      const out = await AI.search(AIS.cfg, 'You are a cautious real-estate analyst for Pakistan. You never present estimates as facts.',
+        `Summarise recent asking-price ranges (PKR) for this kind of property in this Pakistani society, in 3–5 short sentences. FACTS: ${JSON.stringify(facts)}. If you can search the web, look for current listings. Do not invent specific listings or exact sold prices you did not find. Be clear this is an informal AI estimate, not a valuation.`, null);
+      const text = (out.text || '').trim(); if (!text) throw new Error('No summary returned');
+      box.innerHTML = `<div class="mkt-sum"><span class="pill ai">AI estimate</span><div class="md">${AI.md(text)}</div><div class="xs mut">AI estimate, not a fact or formal valuation${out.searched ? ' · used web search' : ' · based on the model’s knowledge'}</div></div>`;
+    } catch (e) { if (e.name === 'AbortError') return; box.innerHTML = `<p class="mut sm">Couldn’t get a market summary — ${esc(e.message || e)}</p>`; }
+  }
 };
 window.EXTRA_ACT = EXTRA_ACT;

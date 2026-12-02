@@ -1,6 +1,6 @@
 'use strict';
 /* Jaidad (جائیداد) — all data lives in this browser (IndexedDB). Nothing is sent anywhere
-   except: the AI provider you configure yourself (your own key, kept on this device), area news (Google News via rss2json), live FX rates (open.er-api.com), OpenStreetMap tiles and optional place search (Nominatim). */
+   except: the AI provider you configure yourself (your own key, kept on this device), area news (Google or Bing News via a public RSS-to-JSON service, cached on this device; optional AI search if a key is set), live FX rates (open.er-api.com), OpenStreetMap tiles and optional place search (Nominatim). */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -188,55 +188,110 @@ function graanaUrl(p) {
   return 'https://www.graana.com/?s=' + encodeURIComponent(q || 'Pakistan');
 }
 function gnewsUrl(q) { return 'https://news.google.com/search?q=' + encodeURIComponent(q) + '&hl=en-PK&gl=PK&ceid=PK:en'; }
-async function fetchNews(q) {
-  const key = 'pt.news.' + q.toLowerCase();
-  const cached = load(key, null);
-  if (cached && Date.now() - cached.t < 60 * 60e3 && cached.items) return cached;
-  const rss = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=en-PK&gl=PK&ceid=PK:en';
-  const url = 'https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('news ' + r.status);
-  const j = await r.json();
-  if (j.status !== 'ok' || !Array.isArray(j.items)) throw new Error(j.message || 'news unavailable');
-  const items = j.items.slice(0, 6).map(it => {
-    let title = (it.title || '').trim(), source = (it.author || '').trim();
+const NEWS_TTL = 6 * 3600e3;
+const newsKey = q => 'pt.news.' + q.toLowerCase();
+function googleRss(q) { return 'https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=en-PK&gl=PK&ceid=PK:en'; }
+function bingRss(q) { return 'https://www.bing.com/news/search?q=' + encodeURIComponent(q) + '&format=rss'; }
+async function fetchJson(url, ms = 10000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('news ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+function normalizeNews(items) {
+  return (items || []).map(it => {
+    let title = (it.title || '').trim(), source = (it.source || it.author || '').trim();
+    const link = it.link || it.url, date = it.date || it.pubDate || it.publishedAt || it.published;
     const m = title.match(/^(.*)\s[-–—]\s+([^-–—]+)$/);
     if (m) { title = m[1].trim(); source = source || m[2].trim(); }
-    return { title, source, date: it.pubDate, link: it.link };
-  }).filter(it => it.title && it.link);
-  const out = { t: Date.now(), items, via: 'Google News RSS, fetched via rss2json.com' };
-  save(key, out);
-  return out;
+    return { title, source, date, link, viaAi: !!it.viaAi };
+  }).filter(it => it.title && /^https?:\/\//i.test(it.link || ''));
+}
+async function newsViaRss2json(rss) {
+  const j = await fetchJson('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss));
+  if (j.status !== 'ok' || !Array.isArray(j.items)) throw new Error(j.message || 'news unavailable');
+  return normalizeNews(j.items);
+}
+async function newsViaBioflow(rss) {
+  const j = await fetchJson('https://getbioflow.com/api/tools/feed?url=' + encodeURIComponent(rss) + '&limit=8', 12000);
+  if (!Array.isArray(j.items)) throw new Error('news unavailable');
+  return normalizeNews(j.items);
+}
+async function newsViaAi(q) {
+  if (typeof AI === 'undefined' || typeof aiReady !== 'function' || !aiReady()) return null;
+  const out = await AI.search(AIS.cfg, 'You retrieve only real, already-published news. You never invent headlines, sources or links. Reply with JSON only.',
+    `Find up to 6 recent, real news headlines about “${q}” in Pakistan (property, housing or local area news). Use web search only. Return ONLY a JSON array of {"title","source","date","link"} with real https links you actually found. If you cannot find real results, return []. Never invent or guess headlines or URLs.`, null);
+  if (!out.searched) return null; // no grounding — do not invent
+  const m = (out.text || '').match(/\[[\s\S]*\]/); if (!m) return null;
+  let arr; try { arr = JSON.parse(m[0]); } catch { return null; }
+  if (!Array.isArray(arr)) return null;
+  return normalizeNews(arr).map(it => Object.assign(it, { viaAi: true }));
+}
+async function fetchNews(q) {
+  const key = newsKey(q), cached = load(key, null);
+  if (cached && cached.items?.length && Date.now() - cached.t < NEWS_TTL) return cached;
+  const keep = async (items, via, viaAi) => {
+    if (!items?.length) throw new Error('empty');
+    const out = { t: Date.now(), items: items.slice(0, 6), via, viaAi: !!viaAi };
+    save(key, out); return out;
+  };
+  const tries = [
+    () => newsViaRss2json(googleRss(q)).then(i => keep(i, 'Google News via rss2json')),
+    () => newsViaBioflow(googleRss(q)).then(i => keep(i, 'Google News via BioFlow')),
+    () => newsViaBioflow(bingRss(q)).then(i => keep(i, 'Bing News via BioFlow'))
+  ];
+  let last;
+  for (const t of tries) { try { return await t(); } catch (e) { if (e.name === 'AbortError') throw e; last = e; } }
+  try { const items = await newsViaAi(q); if (items?.length) return await keep(items, 'AI search — verify each item', true); } catch (e) { if (e.name === 'AbortError') throw e; last = e; }
+  if (cached?.items?.length) return Object.assign({}, cached, { stale: true });
+  throw last || new Error('news unavailable');
+}
+function histRow(x, p) {
+  const kind = x.init ? 'Purchase' : x.ai ? 'AI estimate' : 'Manual';
+  const del = (p && !x.init) ? `<button class="icon-btn hist-del" data-act="delVal" data-id="${p.id}" data-d="${x.d}" data-v="${x.v}" aria-label="Delete entry">✕</button>` : '';
+  const range = x.ai && x.lo && x.hi ? `<span class="xs mut hist-range">range ${money(x.lo)}–${money(x.hi)}</span>` : '';
+  const why = (x.ai && x.note) ? `<button type="button" class="hist-why" data-act="expandWhy" aria-expanded="false">${esc(x.note)}</button>` : '';
+  return `<div class="hist-row"><div class="hist-top"><span class="mut sm hist-date">${fmtDate(x.d)}</span><span class="pill${x.ai ? ' ai' : ''}">${kind}</span>${range}<b class="hist-amt">${money(x.v)}</b>${del}</div>${why}</div>`;
 }
 function areaIntel(p) {
   const q = areaQuery(p), histItems = hist(p);
+  const ask = q ? `<div class="row wrap" style="margin:8px 0 10px"><button class="btn sm" data-act="marketSummary" data-id="${p.id}">${ico('ai')}Ask AI for market summary</button></div><div id="mkt-sum" hidden></div>` : '';
   const sales = `<div class="lbl" style="margin-top:16px">Sales & listings</div>
-    <p class="hint">No free, reliable public feed of asking prices or sold comps is reachable from this app (Zameen and Graana pages are blocked in the browser). These links open a live search on their sites — we do not invent prices. The history below is only what you have recorded for this property.</p>
+    <p class="hint">These open a live search on each site — we don’t invent asking prices.</p>
     <div class="extlinks">
       <a target="_blank" rel="noopener" href="${zameenUrl(p)}">Search Zameen.com<span>${esc([p.size ? p.size + ' ' + p.unit : '', TYPES[p.type][1], p.city].filter(Boolean).join(' · ') || 'Open')}</span></a>
       <a target="_blank" rel="noopener" href="${graanaUrl(p)}">Search Graana<span>${esc(p.city || 'Open')}</span></a>
     </div>
+    ${ask}
     <div class="lbl" style="margin-top:10px">Your recorded values</div>
-    <div class="list">${histItems.map(x => `<div class="row sp"><span class="mut sm">${fmtDate(x.d)}${x.init ? ' · purchase' : ''}${x.note ? ' · ' + esc(x.note) : ''}</span><b>${money(x.v, { full: true })}</b></div>`).join('')}</div>`;
+    <div class="hist-list">${histItems.map(x => histRow(x)).join('') || '<p class="mut sm">No values recorded yet.</p>'}</div>`;
   if (!q) return `<section class="card" style="margin-top:14px"><h3 style="font-size:22px">Area intel</h3><p class="hint">Add a society or city to load headlines and listing searches for that area.</p>${sales}</section>`;
   return `<section class="card" style="margin-top:14px"><h3 style="font-size:22px">Area intel</h3>
     <div class="lbl">Latest news</div>
-    <p class="hint" id="news-src">Headlines for “${esc(q)}” from Google News. We don’t write or edit them.</p>
+    <p class="hint" id="news-src">Headlines for “${esc(q)}”. We don’t write or edit them.</p>
     <div class="news" id="news-list" data-q="${esc(q)}"><p class="mut sm">Loading headlines…</p></div>
-    <a class="sm" target="_blank" rel="noopener" href="${gnewsUrl(q)}">Open this search on Google News</a>
+    <a class="sm news-more" target="_blank" rel="noopener" href="${gnewsUrl(q)}">More on Google News</a>
     ${sales}</section>`;
+}
+function paintNews(box, res, q) {
+  const src = $('#news-src');
+  if (src) src.textContent = res.stale
+    ? `Saved headlines for “${q}” (live sources are down). We don’t write them.`
+    : `Headlines for “${q}”${res.via ? ' · ' + res.via : ''}. We don’t write or edit them.`;
+  if (!res.items?.length) { box.innerHTML = `<p class="mut sm">No recent headlines came back for “${esc(q)}”.</p>`; return; }
+  box.innerHTML = res.items.map(it => {
+    const via = (it.viaAi || res.viaAi) ? ' <span class="pill">via AI, verify</span>' : '';
+    const when = it.date ? ' · ' + new Date(it.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return `<a target="_blank" rel="noopener" href="${esc(it.link)}"><b>${esc(it.title)}</b><div class="xs mut">${esc(it.source || 'News')}${when}${via}</div></a>`;
+  }).join('') + (res.stale ? '<p class="xs mut">Showing last saved headlines.</p>' : '');
 }
 async function fillNews() {
   const box = $('#news-list'); if (!box) return;
   const q = box.dataset.q; if (!q) return;
-  try {
-    const res = await fetchNews(q);
-    if (!res.items.length) { box.innerHTML = `<p class="mut sm">No recent headlines came back for “${esc(q)}”.</p>`; return; }
-    box.innerHTML = res.items.map(it => `<a target="_blank" rel="noopener" href="${esc(it.link)}"><b>${esc(it.title)}</b><div class="xs mut">${esc(it.source || 'Google News')}${it.date ? ' · ' + new Date(it.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></a>`).join('');
-    const src = $('#news-src'); if (src) src.textContent = `Headlines for “${q}” from ${res.via}. We don’t write or edit them.`;
-  } catch (e) {
-    box.innerHTML = `<p class="mut sm">Couldn’t load headlines just now (${esc(e.message || 'network')}). <a target="_blank" rel="noopener" href="${gnewsUrl(q)}">Open Google News for “${esc(q)}”</a></p>`;
-  }
+  try { paintNews(box, await fetchNews(q), q); }
+  catch (e) { box.innerHTML = `<p class="mut sm">Couldn’t load headlines just now${e.message ? ' (' + esc(e.message) + ')' : ''}.</p>`; }
 }
 
 /* ---------- views ---------- */
@@ -314,7 +369,7 @@ function vProperty(id, tab = 'overview') {
   if (tab === 'overview') {
     const h = hist(p);
     body = `<div class="grid g2"><section class="card"><dl class="kv"><dt>Type</dt><dd>${TYPES[p.type][1]}</dd><dt>Location</dt><dd>${esc(p.city || '—')}</dd><dt>Size</dt><dd>${esc(sizeText(p) || '—')}</dd><dt>Purchased</dt><dd>${fmtDate(p.purchaseDate)}</dd><dt>Purchase price</dt><dd>${money(p.price, { full: true })}</dd><dt>Current value</dt><dd>${money(v, { full: true })}</dd><dt>Gain / loss</dt><dd class="${gainCls(g)}">${money(g, { sign: true, full: true })} (${pctTxt(pct)})</dd></dl>${p.notes ? `<div class="hint" style="margin-top:12px;white-space:pre-wrap">${esc(p.notes)}</div>` : ''}</section>
-    <section class="card"><div class="row sp"><h3 style="font-size:16px">Value history</h3><button class="btn sm pri" data-act="updVal" data-id="${p.id}">Update value</button></div><div class="list" style="margin-top:6px">${[...h].reverse().map(x => `<div class="row sp"><div><b>${money(x.v, { full: true })}</b><div class="xs mut">${fmtDate(x.d)}${x.init ? ' · purchase' : ''}${x.ai ? ' · <span class="pill ai">AI estimate</span>' + (x.lo && x.hi ? ' range ' + money(x.lo) + '–' + money(x.hi) : '') : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>${x.init ? '' : `<button class="icon-btn" style="width:30px;height:30px" data-act="delVal" data-id="${p.id}" data-d="${x.d}" data-v="${x.v}" aria-label="Delete entry">✕</button>`}</div>`).join('')}</div></section></div>
+    <section class="card"><div class="row sp"><h3 style="font-size:16px">Value history</h3><button class="btn sm pri" data-act="updVal" data-id="${p.id}">Update value</button></div><div class="hist-list" style="margin-top:6px">${[...h].reverse().map(x => histRow(x, p)).join('')}</div></section></div>
     <section class="card" style="margin-top:14px"><h3 style="font-size:16px">Value over time</h3>${chartSVG(portfolioSeries([p]))}<div class="legend"><span><i style="background:var(--acc)"></i>Value</span><span><i style="background:var(--mut)"></i>Cost</span></div></section>
     ${areaIntel(p)}`;
   } else if (tab === 'expenses') {
@@ -357,7 +412,7 @@ function vSettings() {
   <section class="card"><h3 style="font-size:16px">PIN lock</h3><p class="mut sm" style="margin:4px 0 12px">Asks for a PIN when the app opens or after it has been in the background for a minute. The PIN is stored hashed on this device. It is a privacy screen, not encryption.</p>${ST.pinHash ? '<button class="btn" data-act="setPin">Change PIN</button> <button class="btn dng" data-act="rmPin">Remove PIN</button>' : '<button class="btn" data-act="setPin">Set a PIN</button>'}</section>
   <section class="card"><h3 style="font-size:16px">Backup</h3><p class="mut sm" style="margin:4px 0 12px">Export everything — properties, history, expenses, plans and documents (embedded as base64) — to a JSON file. Keep it somewhere safe: it contains your private data.</p><div class="row wrap"><button class="btn pri" data-act="export">Export backup</button><button class="btn" data-act="import">Import backup</button></div></section>
   <section class="card" id="inst" hidden><h3 style="font-size:16px">Install</h3><p class="mut sm" style="margin:4px 0 12px">Add Property Tracker to your home screen for a full-screen, offline app.</p><button class="btn pri" data-act="install">Install app</button></section>
-  <section class="card"><h3 style="font-size:16px">Privacy</h3><p class="mut sm" style="margin:4px 0 0">Your properties, values, documents and PIN live only in this browser's storage on this device. The app's code is public; your data never is. Network use: exchange rates, OpenStreetMap map tiles, optional place search, and Google News headlines (via rss2json) when you open Area intel. Clearing browser data erases everything, so export a backup regularly.</p></section>
+  <section class="card"><h3 style="font-size:16px">Privacy</h3><p class="mut sm" style="margin:4px 0 0">Your properties, values, documents and PIN live only in this browser's storage on this device. The app's code is public; your data never is. Network use: exchange rates, OpenStreetMap map tiles, optional place search, and area headlines (via a public RSS-to-JSON service, cached on this device; optional AI search if a key is set) when you open Area intel. Clearing browser data erases everything, so export a backup regularly.</p></section>
   <section class="card"><h3 style="font-size:16px;color:var(--neg)">Danger zone</h3><p class="mut sm" style="margin:4px 0 12px">Erase all data from this device.</p><button class="btn dng" data-act="wipe">Erase everything</button></section></div>`;
 }
 
