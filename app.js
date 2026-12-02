@@ -76,6 +76,15 @@ const hist = p => [...p.history].sort(byDate);
 const curVal = p => hist(p).at(-1).v;
 const valueAt = (p, d) => { let v = null; for (const h of hist(p)) if (h.d <= d) v = h.v; return v; };
 const sizeText = p => { if (!p.size) return ''; const sq = p.size * UNITS[p.unit]; let s = `${p.size} ${p.unit}`; if (p.unit === 'marla' || p.unit === 'kanal') s += ` · ${Math.round(sq).toLocaleString()} sq ft`; else if (p.unit === 'sq ft') s += ` · ${parseFloat((sq / 272.25).toFixed(1))} marla`; else s += ` · ${parseFloat((sq / 5445).toFixed(1))} kanal`; return s; };
+
+function plotDims(p) {
+  if (p.widthFt > 0 && p.depthFt > 0) return { w: +p.widthFt, d: +p.depthFt, road: p.roadSide || 'S' };
+  const area = Math.max(1, (p.size || 10) * (UNITS[p.unit] || UNITS.marla));
+  const aspect = 35 / 65; // typical 10-marla street-front ratio (~35×65 ft)
+  const depth = Math.sqrt(area / aspect), width = area / depth;
+  return { w: +width.toFixed(1), d: +depth.toFixed(1), road: p.roadSide || 'S' };
+}
+const vizAttrs = p => { const d = plotDims(p); return `data-viz="${esc(p.type)}" data-w="${d.w}" data-d="${d.d}" data-road="${esc(d.road)}"`; };
 const propOf = id => S.props.find(p => p.id === id);
 const plansOf = id => S.plans.filter(x => x.propId === id);
 const planPaid = pl => pl.items.filter(i => i.paid).reduce((a, i) => a + i.amount, 0);
@@ -120,7 +129,7 @@ const confirmBox = (msg, label = 'Delete') => new Promise(res => { let done = fa
 /* ---------- maps ---------- */
 let curMap = null;
 const killMap = () => { if (curMap) { curMap.remove(); curMap = null; } };
-const PIN = () => L.divIcon({ className: 'pin', iconSize: [30, 38], iconAnchor: [15, 36], popupAnchor: [0, -32], html: '<svg width="30" height="38" viewBox="0 0 30 38"><path d="M15 37S3 25 3 14a12 12 0 0 1 24 0c0 11-12 23-12 23z" fill="#4fd1b5" stroke="#04121a" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="#04121a"/></svg>' });
+const PIN = () => L.divIcon({ className: 'pin', iconSize: [30, 38], iconAnchor: [15, 36], popupAnchor: [0, -32], html: '<svg width="30" height="38" viewBox="0 0 30 38"><path d="M15 37S3 25 3 14a12 12 0 0 1 24 0c0 11-12 23-12 23z" fill="#2fe3a0" stroke="#04121a" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="#04121a"/></svg>' });
 function mkMap(el, c = [30.3753, 69.3451], z = 5) {
   const m = L.map(el).setView(c, z);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(m);
@@ -141,15 +150,15 @@ function chartSVG(series, { showCost = true } = {}) {
   const area = line('v') + ` L${X(t1)} ${H - B_} L${X(t0)} ${H - B_} Z`;
   const gid = 'g' + Math.random().toString(36).slice(2, 7), f = v => fmtNum(v, cur);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" data-chart='${esc(JSON.stringify(pts.map(p => [X(p.t), Y(p.v), p.d, p.v])))}'>
-  <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fd1b5" stop-opacity=".35"/><stop offset="1" stop-color="#4fd1b5" stop-opacity="0"/></linearGradient></defs>
+  <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fe3a0" stop-opacity=".35"/><stop offset="1" stop-color="#2fe3a0" stop-opacity="0"/></linearGradient></defs>
   ${[0, .5, 1].map(q => `<line x1="${L_}" x2="${W - R_}" y1="${T_ + q * (H - T_ - B_)}" y2="${T_ + q * (H - T_ - B_)}" stroke="#232e42" stroke-dasharray="3 5"/>`).join('')}
   <path d="${area}" fill="url(#${gid})"/>
   ${showCost ? `<path d="${line('c')}" fill="none" stroke="#8a97ad" stroke-width="2" stroke-dasharray="5 5"/>` : ''}
-  <path d="${line('v')}" fill="none" stroke="#4fd1b5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-  ${pts.map(p => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="3.5" fill="#0a0e15" stroke="#4fd1b5" stroke-width="2"/>`).join('')}
+  <path d="${line('v')}" fill="none" stroke="#2fe3a0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  ${pts.map(p => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="3.5" fill="#000000" stroke="#2fe3a0" stroke-width="2"/>`).join('')}
   <text x="${L_}" y="${H - 7}">${fmtDate(pts[0].d)}</text><text x="${W - R_}" y="${H - 7}" text-anchor="end">${fmtDate(pts.at(-1).d)}</text>
   <text x="${L_ + 2}" y="${T_ + 10}">${f(hi)}</text><text x="${L_ + 2}" y="${H - B_ - 4}">${f(lo)}</text>
-  <line class="tl" y1="${T_}" y2="${H - B_}" stroke="#4fd1b5" stroke-opacity=".5" style="display:none"/><g class="tip" style="display:none"><rect rx="8" height="40" width="132" fill="#1a2334" stroke="#232e42"/><text class="t1" x="9" y="16" style="fill:#e8edf6;font-weight:700;font-size:13px"></text><text class="t2" x="9" y="32"></text></g></svg>`;
+  <line class="tl" y1="${T_}" y2="${H - B_}" stroke="#2fe3a0" stroke-opacity=".5" style="display:none"/><g class="tip" style="display:none"><rect rx="8" height="40" width="132" fill="#1a2334" stroke="#232e42"/><text class="t1" x="9" y="16" style="fill:#e8edf6;font-weight:700;font-size:13px"></text><text class="t2" x="9" y="32"></text></g></svg>`;
 }
 function bindCharts(root) {
   $$('svg[data-chart]', root).forEach(svg => {
@@ -165,15 +174,78 @@ function bindCharts(root) {
   });
 }
 
+
+function areaQuery(p) { return (p.city || '').trim(); }
+function zameenUrl(p) {
+  const q = [p.size ? `${p.size} ${p.unit}` : '', TYPES[p.type]?.[1] || '', p.city || ''].filter(Boolean).join(' ');
+  return 'https://www.zameen.com/search/?q=' + encodeURIComponent(q || 'Pakistan');
+}
+function graanaUrl(p) {
+  const q = [p.city || '', p.size ? `${p.size} ${p.unit}` : ''].filter(Boolean).join(' ');
+  return 'https://www.graana.com/?s=' + encodeURIComponent(q || 'Pakistan');
+}
+function gnewsUrl(q) { return 'https://news.google.com/search?q=' + encodeURIComponent(q) + '&hl=en-PK&gl=PK&ceid=PK:en'; }
+async function fetchNews(q) {
+  const key = 'pt.news.' + q.toLowerCase();
+  const cached = load(key, null);
+  if (cached && Date.now() - cached.t < 60 * 60e3 && cached.items) return cached;
+  const rss = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=en-PK&gl=PK&ceid=PK:en';
+  const url = 'https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(rss);
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('news ' + r.status);
+  const j = await r.json();
+  if (j.status !== 'ok' || !Array.isArray(j.items)) throw new Error(j.message || 'news unavailable');
+  const items = j.items.slice(0, 6).map(it => {
+    let title = (it.title || '').trim(), source = (it.author || '').trim();
+    const m = title.match(/^(.*)\s[-–—]\s+([^-–—]+)$/);
+    if (m) { title = m[1].trim(); source = source || m[2].trim(); }
+    return { title, source, date: it.pubDate, link: it.link };
+  }).filter(it => it.title && it.link);
+  const out = { t: Date.now(), items, via: 'Google News RSS, fetched via rss2json.com' };
+  save(key, out);
+  return out;
+}
+function areaIntel(p) {
+  const q = areaQuery(p), histItems = hist(p);
+  const sales = `<div class="lbl" style="margin-top:16px">Sales & listings</div>
+    <p class="hint">No free, reliable public feed of asking prices or sold comps is reachable from this app (Zameen and Graana pages are blocked in the browser). These links open a live search on their sites — we do not invent prices. The history below is only what you have recorded for this property.</p>
+    <div class="extlinks">
+      <a target="_blank" rel="noopener" href="${zameenUrl(p)}">Search Zameen.com<span>${esc([p.size ? p.size + ' ' + p.unit : '', TYPES[p.type][1], p.city].filter(Boolean).join(' · ') || 'Open')}</span></a>
+      <a target="_blank" rel="noopener" href="${graanaUrl(p)}">Search Graana<span>${esc(p.city || 'Open')}</span></a>
+    </div>
+    <div class="lbl" style="margin-top:10px">Your recorded values</div>
+    <div class="list">${histItems.map(x => `<div class="row sp"><span class="mut sm">${fmtDate(x.d)}${x.init ? ' · purchase' : ''}${x.note ? ' · ' + esc(x.note) : ''}</span><b>${money(x.v, { full: true })}</b></div>`).join('')}</div>`;
+  if (!q) return `<section class="card" style="margin-top:14px"><h3 style="font-size:22px">Area intel</h3><p class="hint">Add a society or city to load headlines and listing searches for that area.</p>${sales}</section>`;
+  return `<section class="card" style="margin-top:14px"><h3 style="font-size:22px">Area intel</h3>
+    <div class="lbl">Latest news</div>
+    <p class="hint" id="news-src">Headlines for “${esc(q)}” from Google News. We don’t write or edit them.</p>
+    <div class="news" id="news-list" data-q="${esc(q)}"><p class="mut sm">Loading headlines…</p></div>
+    <a class="sm" target="_blank" rel="noopener" href="${gnewsUrl(q)}">Open this search on Google News</a>
+    ${sales}</section>`;
+}
+async function fillNews() {
+  const box = $('#news-list'); if (!box) return;
+  const q = box.dataset.q; if (!q) return;
+  try {
+    const res = await fetchNews(q);
+    if (!res.items.length) { box.innerHTML = `<p class="mut sm">No recent headlines came back for “${esc(q)}”.</p>`; return; }
+    box.innerHTML = res.items.map(it => `<a target="_blank" rel="noopener" href="${esc(it.link)}"><b>${esc(it.title)}</b><div class="xs mut">${esc(it.source || 'Google News')}${it.date ? ' · ' + new Date(it.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></a>`).join('');
+    const src = $('#news-src'); if (src) src.textContent = `Headlines for “${q}” from ${res.via}. We don’t write or edit them.`;
+  } catch (e) {
+    box.innerHTML = `<p class="mut sm">Couldn’t load headlines just now (${esc(e.message || 'network')}). <a target="_blank" rel="noopener" href="${gnewsUrl(q)}">Open Google News for “${esc(q)}”</a></p>`;
+  }
+}
+
 /* ---------- views ---------- */
 const NAV = [['#/', 'Home', 'home'], ['#/properties', 'Properties', 'list'], ['#/map', 'Map', 'map'], ['#/plans', 'Plans', 'plan'], ['#/settings', 'Settings', 'gear']];
-const emptyArt = '<svg viewBox="0 0 120 120"><defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fd1b5"/><stop offset="1" stop-color="#2b8cc4"/></linearGradient></defs><circle cx="60" cy="60" r="54" fill="#131a27" stroke="#232e42"/><path d="M26 62 60 32l34 30v28a3 3 0 0 1-3 3H69V72H51v21H29a3 3 0 0 1-3-3z" fill="url(#eg)"/><circle cx="86" cy="34" r="6" fill="#f2c46d"/></svg>';
+const emptyArt = '<svg viewBox="0 0 120 120"><defs><linearGradient id="eg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fe3a0"/><stop offset="1" stop-color="#2b8cc4"/></linearGradient></defs><circle cx="60" cy="60" r="54" fill="#131a27" stroke="#232e42"/><path d="M26 62 60 32l34 30v28a3 3 0 0 1-3 3H69V72H51v21H29a3 3 0 0 1-3-3z" fill="url(#eg)"/><circle cx="86" cy="34" r="6" fill="#f2c46d"/></svg>';
 const emptyCard = (title, text, cta) => `<div class="card empty">${emptyArt}<h2>${title}</h2><p>${text}</p>${cta}</div>`;
 const addBtn = '<button class="btn pri" data-act="addProp">' + ico('plus') + 'Add property</button>';
 
 function propCard(p) {
   const v = curVal(p), g = v - p.price, pct = p.price ? g / p.price * 100 : 0, nd = allDue().find(x => x.p.id === p.id);
-  return `<a class="card pcard" href="#/property/${p.id}"><div class="ico">${TYPES[p.type][0]}</div><div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="mut sm">${TYPES[p.type][1]}${p.city ? ' · ' + esc(p.city) : ''}</div><div class="mut xs">${esc(sizeText(p))}${p.lat != null ? ' · 📍' : ''}</div>${nd ? `<span class="pill ${daysFrom(nd.date) < 0 ? 'neg' : 'warn'}" style="margin-top:4px">Due ${fmtDate(nd.date)}</span>` : ''}</div><div class="v"><b>${money(v)}</b><span class="pill ${gainCls(g)}">${pctTxt(pct)}</span></div></a>`;
+  const vis = p.photoId ? `<div class="viz-mini photo" data-photo="${p.photoId}"></div>` : `<div class="viz-mini" ${vizAttrs(p)}></div>`;
+  return `<a class="card pcard" href="#/property/${p.id}">${vis}<div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="mut sm">${TYPES[p.type][1]}${p.city ? ' · ' + esc(p.city) : ''}</div><div class="mut xs">${esc(sizeText(p))}${p.lat != null ? ' · 📍' : ''}</div>${nd ? `<span class="pill ${daysFrom(nd.date) < 0 ? 'neg' : 'warn'}" style="margin-top:4px">Due ${fmtDate(nd.date)}</span>` : ''}</div><div class="v"><b>${money(v)}</b><span class="pill ${gainCls(g)}">${pctTxt(pct)}</span></div></a>`;
 }
 function dueCard(x, link = true) {
   const d = daysFrom(x.date), over = d < 0;
@@ -231,7 +303,8 @@ function vProperty(id, tab = 'overview') {
     const h = hist(p);
     body = `<div class="grid g2"><section class="card"><dl class="kv"><dt>Type</dt><dd>${TYPES[p.type][1]}</dd><dt>Location</dt><dd>${esc(p.city || '—')}</dd><dt>Size</dt><dd>${esc(sizeText(p) || '—')}</dd><dt>Purchased</dt><dd>${fmtDate(p.purchaseDate)}</dd><dt>Purchase price</dt><dd>${money(p.price, { full: true })}</dd><dt>Current value</dt><dd>${money(v, { full: true })}</dd><dt>Gain / loss</dt><dd class="${gainCls(g)}">${money(g, { sign: true, full: true })} (${pctTxt(pct)})</dd></dl>${p.notes ? `<div class="hint" style="margin-top:12px;white-space:pre-wrap">${esc(p.notes)}</div>` : ''}</section>
     <section class="card"><div class="row sp"><h3 style="font-size:16px">Value history</h3><button class="btn sm pri" data-act="updVal" data-id="${p.id}">Update value</button></div><div class="list" style="margin-top:6px">${[...h].reverse().map(x => `<div class="row sp"><div><b>${money(x.v, { full: true })}</b><div class="xs mut">${fmtDate(x.d)}${x.init ? ' · purchase' : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>${x.init ? '' : `<button class="icon-btn" style="width:30px;height:30px" data-act="delVal" data-id="${p.id}" data-d="${x.d}" data-v="${x.v}" aria-label="Delete entry">✕</button>`}</div>`).join('')}</div></section></div>
-    <section class="card" style="margin-top:14px"><h3 style="font-size:16px">Value over time</h3>${chartSVG(portfolioSeries([p]))}<div class="legend"><span><i style="background:var(--acc)"></i>Value</span><span><i style="background:var(--mut)"></i>Cost</span></div></section>`;
+    <section class="card" style="margin-top:14px"><h3 style="font-size:16px">Value over time</h3>${chartSVG(portfolioSeries([p]))}<div class="legend"><span><i style="background:var(--acc)"></i>Value</span><span><i style="background:var(--mut)"></i>Cost</span></div></section>
+    ${areaIntel(p)}`;
   } else if (tab === 'expenses') {
     const ex = S.expenses.filter(e => e.propId === id).sort((a, b) => a.date < b.date ? 1 : -1), tot = ex.reduce((a, e) => a + e.amount, 0), yr = ex.filter(e => e.date.slice(0, 4) === todayStr().slice(0, 4)).reduce((a, e) => a + e.amount, 0);
     const cats = {}; ex.forEach(e => cats[e.category] = (cats[e.category] || 0) + e.amount); const mx = Math.max(1, ...Object.values(cats));
@@ -248,9 +321,19 @@ function vProperty(id, tab = 'overview') {
     if (p.lat != null) { setTimeout(() => { killMap(); curMap = mkMap('map-one', [p.lat, p.lng], 15); L.marker([p.lat, p.lng], { icon: PIN() }).addTo(curMap); }, 0); }
     body = p.lat != null ? `<div id="map-one" class="map"></div><div class="row wrap" style="margin-top:12px"><a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">Open in Google Maps</a><button class="btn" data-act="editProp" data-id="${p.id}">Change location</button><span class="mut xs">${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span></div>` : emptyCard('No location saved', 'Pin this property on the map to find it quickly and see it on the all-properties map.', `<button class="btn pri" data-act="editProp" data-id="${p.id}">Set location</button>`);
   }
+  const pd = plotDims(p);
+  const vis = p.photoId
+    ? `<div class="viz-hero photo" data-photo="${p.photoId}"></div>`
+    : `<div class="viz-hero" ${vizAttrs(p)} data-drag="1"><span class="viz-hint">${p.type === 'plot' ? 'To scale · drag to rotate' : 'Drag to rotate'}</span></div>`;
+  const plotEd = p.type === 'plot' ? `<div class="two" style="margin-top:12px"><label class="fld"><span>Width (ft, street front)</span><input type="number" step="0.1" min="1" id="pw" value="${pd.w}"></label><label class="fld"><span>Depth (ft)</span><input type="number" step="0.1" min="1" id="pd" value="${pd.d}"></label></div>
+    <div class="row wrap"><label class="fld" style="flex:1"><span>Road side</span><select id="pr">${['S', 'N', 'E', 'W'].map(x => `<option ${pd.road === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <button class="btn sm" data-act="saveDims" data-id="${p.id}">Update plot</button></div>
+    <div class="hint">${pd.w} × ${pd.d} ft = ${Math.round(pd.w * pd.d).toLocaleString()} sq ft · ${(pd.w * pd.d / 272.25).toFixed(2)} marla. Defaults use a 35:65 street-front ratio (a typical 10-marla plot is about 35×65 ft). Area follows your recorded size unless you edit the sides.</div>` : '';
   return `<a href="#/properties" class="mut sm">← Properties</a>
-  <section class="card hero" style="margin-top:8px"><div class="row sp wrap"><div class="row"><div class="ico" style="width:54px;height:54px;font-size:26px">${TYPES[p.type][0]}</div><div><h1 style="font-size:23px">${esc(p.name)}</h1><div class="mut sm">${TYPES[p.type][1]}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div><div class="row"><button class="btn sm" data-act="editProp" data-id="${p.id}">Edit</button><button class="btn sm dng" data-act="delProp" data-id="${p.id}">Delete</button></div></div>
-  <div class="big">${money(v)}</div><div class="${gainCls(g)}" style="font-weight:700">${money(g, { sign: true })} <span class="pill ${gainCls(g)}">${pctTxt(pct)}</span> <span class="mut sm" style="font-weight:500">vs cost ${money(p.price)}</span></div></section>
+  <section class="card hero" style="margin-top:8px"><div class="row sp wrap"><div><h1 style="font-size:28px">${esc(p.name)}</h1><div class="mut sm">${TYPES[p.type][1]}${p.city ? ' · ' + esc(p.city) : ''}${sizeText(p) ? ' · ' + esc(sizeText(p)) : ''}</div></div><div class="row wrap"><button class="btn sm" data-act="setPhoto" data-id="${p.id}">${p.photoId ? 'Change photo' : 'Use a photo'}</button>${p.photoId ? `<button class="btn sm" data-act="clrPhoto" data-id="${p.id}">Use 3D model</button>` : ''}<button class="btn sm" data-act="editProp" data-id="${p.id}">Edit</button><button class="btn sm dng" data-act="delProp" data-id="${p.id}">Delete</button></div></div>
+  ${vis}
+  <div class="big">${money(v)}</div><div class="${gainCls(g)}" style="font-weight:700">${money(g, { sign: true })} <span class="pill ${gainCls(g)}">${pctTxt(pct)}</span> <span class="mut sm" style="font-weight:500">vs cost ${money(p.price)}</span></div>
+  ${plotEd}</section>
   <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/property/${id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${body}`;
 }
 function vSettings() {
@@ -260,31 +343,146 @@ function vSettings() {
   <section class="card"><h3 style="font-size:16px">PIN lock</h3><p class="mut sm" style="margin:4px 0 12px">Asks for a PIN when the app opens or after it has been in the background for a minute. The PIN is stored hashed on this device. It is a privacy screen, not encryption.</p>${ST.pinHash ? '<button class="btn" data-act="setPin">Change PIN</button> <button class="btn dng" data-act="rmPin">Remove PIN</button>' : '<button class="btn" data-act="setPin">Set a PIN</button>'}</section>
   <section class="card"><h3 style="font-size:16px">Backup</h3><p class="mut sm" style="margin:4px 0 12px">Export everything — properties, history, expenses, plans and documents (embedded as base64) — to a JSON file. Keep it somewhere safe: it contains your private data.</p><div class="row wrap"><button class="btn pri" data-act="export">Export backup</button><button class="btn" data-act="import">Import backup</button></div></section>
   <section class="card" id="inst" hidden><h3 style="font-size:16px">Install</h3><p class="mut sm" style="margin:4px 0 12px">Add Property Tracker to your home screen for a full-screen, offline app.</p><button class="btn pri" data-act="install">Install app</button></section>
-  <section class="card"><h3 style="font-size:16px">Privacy</h3><p class="mut sm" style="margin:4px 0 0">Your properties, values, documents and PIN live only in this browser's storage on this device. The app's code is public; your data never is. Network use: exchange rates, OpenStreetMap map tiles, and place search when you use it. Clearing browser data erases everything, so export a backup regularly.</p></section>
+  <section class="card"><h3 style="font-size:16px">Privacy</h3><p class="mut sm" style="margin:4px 0 0">Your properties, values, documents and PIN live only in this browser's storage on this device. The app's code is public; your data never is. Network use: exchange rates, OpenStreetMap map tiles, optional place search, and Google News headlines (via rss2json) when you open Area intel. Clearing browser data erases everything, so export a backup regularly.</p></section>
   <section class="card"><h3 style="font-size:16px;color:var(--neg)">Danger zone</h3><p class="mut sm" style="margin:4px 0 12px">Erase all data from this device.</p><button class="btn dng" data-act="wipe">Erase everything</button></section></div>`;
 }
 
 /* ---------- router ---------- */
 let thumbURLs = [];
+/* ---------- liquid-glass pill (JS spring; runs even if the OS has animations off) ---------- */
+function tabIndex() {
+  const h = location.hash.replace(/^#\/?/, '').split('/')[0] || '';
+  return { '': 0, properties: 1, property: 1, map: 2, plans: 3, settings: 4 }[h] ?? 0;
+}
+const PILL = { idx: null, tok: 0, ready: false };
+function vertNav() { return matchMedia('(min-width:900px)').matches; }
+function pillRects() {
+  const nav = $('#nav'); if (!nav) return [];
+  const pr = nav.getBoundingClientRect();
+  return $$('#nav a').map(a => { const r = a.getBoundingClientRect(); return { x: r.left - pr.left, y: r.top - pr.top, w: r.width, h: r.height }; });
+}
+function pillBox(i, j, p) {
+  const rs = pillRects(); if (!rs[i] || !rs[j]) return null;
+  const A = rs[i], B = rs[j];
+  const cx = A.x + A.w / 2 + (B.x + B.w / 2 - A.x - A.w / 2) * p;
+  const cy = A.y + A.h / 2 + (B.y + B.h / 2 - A.y - A.h / 2) * p;
+  const travel = Math.hypot(B.x - A.x, B.y - A.y);
+  const stretch = Math.sin(Math.min(1, Math.max(0, p)) * Math.PI) * travel * 0.55;
+  if (vertNav()) {
+    const w = Math.max(8, Math.min(A.w, B.w));
+    const h = A.h + (B.h - A.h) * p + stretch;
+    return { x: (A.x + B.x) / 2, y: cy - h / 2, w, h };
+  }
+  const h = Math.max(8, Math.min(A.h, B.h));
+  const w = A.w + (B.w - A.w) * p + stretch;
+  return { x: cx - w / 2, y: (A.y + B.y) / 2, w, h };
+}
+function applyPill(box) {
+  const el = $('#pill'); if (!el || !box) return;
+  el.style.transform = `translate(${box.x.toFixed(2)}px, ${box.y.toFixed(2)}px)`;
+  el.style.width = box.w.toFixed(2) + 'px';
+  el.style.height = box.h.toFixed(2) + 'px';
+}
+function animatePill(from, to) {
+  const tok = ++PILL.tok, t0 = performance.now(), dur = 560;
+  const step = now => {
+    if (PILL.tok !== tok) return;
+    const t = Math.min(1, (now - t0) / dur);
+    const p = 1 - Math.exp(-6.8 * t) * Math.cos(8.2 * t); // damped spring; ignores prefers-reduced-motion
+    applyPill(pillBox(from, to, Math.max(0, Math.min(1, p))));
+    if (t < 1) requestAnimationFrame(step);
+    else applyPill(pillBox(to, to, 1));
+  };
+  requestAnimationFrame(step);
+}
+function snapPill(i) { PILL.tok++; applyPill(pillBox(i, i, 1)); }
+function renderNav(immediate) {
+  const i = tabIndex();
+  if ($$('#nav a').length !== 5) {
+    $('#nav').innerHTML = '<div id="pill" aria-hidden="true"></div>' + NAV.map(([href, l, ic]) => `<a href="${href}"><svg viewBox="0 0 24 24">${IC[ic]}</svg>${l}</a>`).join('');
+  }
+  $$('#nav a').forEach((a, k) => a.classList.toggle('on', k === i));
+  const go = () => {
+    if (immediate || PILL.idx == null || PILL.idx === i) { snapPill(i); PILL.idx = i; PILL.ready = true; return; }
+    animatePill(PILL.idx, i); PILL.idx = i;
+  };
+  requestAnimationFrame(go);
+}
+
+function bindSwipe() {
+  if (bindSwipe.on) return; bindSwipe.on = true;
+  const root = $('#col');
+  let x0 = 0, y0 = 0, t0 = 0, track = false, horiz = false, from = 0, lastX = 0;
+  const ignore = ev => ev.target.closest('.map, .leaflet-container, .viz-hero, .viz-mini, canvas, input, textarea, select, .tabs, .sheet, #nav, .seg, a, button, .chk, #lock, #modal-root');
+  root.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (ignore(ev) || ev.isPrimary === false) return;
+    x0 = lastX = ev.clientX; y0 = ev.clientY; t0 = Date.now(); track = true; horiz = false; from = tabIndex();
+  }, { passive: true });
+  root.addEventListener('pointermove', ev => {
+    if (!track) return;
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (!horiz) {
+      if (Math.abs(dx) + Math.abs(dy) < 12) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.15) { track = false; return; }
+      horiz = true;
+      try { root.setPointerCapture(ev.pointerId); } catch {}
+    }
+    lastX = ev.clientX;
+    const w = Math.max(1, $('#view').clientWidth);
+    let p = Math.max(-1, Math.min(1, -dx / w));
+    const to = p > 0 ? Math.min(from + 1, 4) : Math.max(from - 1, 0);
+    applyPill(pillBox(from, to, to === from ? 0 : Math.abs(p)));
+    const rubber = (from === 0 && dx > 0) || (from === 4 && dx < 0) ? 0.35 : 1;
+    $('#view').style.transition = 'none';
+    $('#view').style.transform = `translateX(${dx * rubber}px)`;
+  });
+  const end = ev => {
+    if (!track) return; track = false;
+    const dx = (ev.clientX || lastX) - x0, dt = Date.now() - t0;
+    const v = $('#view');
+    const go = horiz && (Math.abs(dx) > 56 || (Math.abs(dx) > 28 && Math.abs(dx) / Math.max(dt, 1) > 0.45));
+    let dest = from;
+    if (go) dest = dx < 0 ? Math.min(from + 1, 4) : Math.max(from - 1, 0);
+    v.style.transition = 'transform .38s cubic-bezier(.22,1.15,.32,1)';
+    if (dest !== from) {
+      v.style.transform = `translateX(${dx < 0 ? '-' : ''}110%)`;
+      const href = dest === 0 ? '#/' : '#/' + ['', 'properties', 'map', 'plans', 'settings'][dest];
+      setTimeout(() => { location.hash = href; }, 80);
+    } else {
+      v.style.transform = 'translateX(0)';
+      animatePill(from, from);
+    }
+  };
+  root.addEventListener('pointerup', end);
+  root.addEventListener('pointercancel', end);
+}
+
 async function render() {
-  killMap(); thumbURLs.forEach(URL.revokeObjectURL); thumbURLs = [];
+  killMap(); if (typeof Viz !== "undefined") Viz.detachAll();
+  thumbURLs.forEach(URL.revokeObjectURL); thumbURLs = [];
   const h = location.hash.replace(/^#\/?/, '').split('/'), r = h[0] || '';
-  $('#nav').innerHTML = NAV.map(([href, l, i]) => `<a href="${href}" class="${(href === '#/' ? r === '' : href.startsWith('#/' + r) && r !== '') || (r === 'property' && href === '#/properties') ? 'on' : ''}"><svg viewBox="0 0 24 24">${IC[i]}</svg>${l}</a>`).join('');
+  renderNav();
   $('#seg').innerHTML = CURS.map(c => `<button data-act="cur" data-c="${c}" class="${cx() === c ? 'on' : ''}" aria-pressed="${cx() === c}">${c}</button>`).join('');
   $('#lockbtn').hidden = !ST.pinHash; $('#lockbtn').innerHTML = ico('lock');
   let html;
   switch (r) { case 'properties': html = vProps(); break; case 'map': html = vMap(); break; case 'plans': html = vPlans(); break; case 'settings': html = vSettings(); break; case 'property': html = vProperty(h[1], h[2]); break; default: html = vDashboard(); }
-  const v = $('#view'); v.innerHTML = html; bindCharts(v);
+  const v = $('#view'); v.style.transition = 'none'; v.style.transform = ''; v.innerHTML = html; v.classList.remove('view-in'); void v.offsetWidth; v.classList.add('view-in');
+  bindCharts(v);
   if (deferredInstall) { const i = $('#inst'); if (i) i.hidden = false; }
   $$('[data-thumb]').forEach(async el => { const b = await DB.get('blobs', el.dataset.thumb); const d = S.docs.find(x => x.id === el.dataset.thumb); if (b && d?.mime.startsWith('image/')) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); el.style.backgroundImage = `url(${u})`; el.textContent = ''; } });
+  $$('[data-photo]').forEach(async el => { const b = await DB.get('blobs', el.dataset.photo); if (b) { const u = URL.createObjectURL(b.blob); thumbURLs.push(u); el.style.backgroundImage = `url(${u})`; el.classList.add('photo'); } });
+  requestAnimationFrame(() => { if (typeof Viz !== "undefined") Viz.mount(v); fillNews(); });
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('resize', () => snapPill(tabIndex()));
+
 async function refresh() { await loadAll(); render(); }
 
 /* ---------- forms ---------- */
 const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${Array.isArray(v) ? v[1] : v}</option>`).join('');
 const unitOpts = sel => Object.keys(UNITS).map(u => `<option ${u === sel ? 'selected' : ''}>${u}</option>`).join('');
-const AREAS = ['DHA Lahore', 'DHA Karachi', 'DHA Islamabad', 'Bahria Town Lahore', 'Bahria Town Karachi', 'Bahria Town Rawalpindi', 'Gulberg Lahore', 'Gulshan-e-Iqbal Karachi', 'Askari', 'LDA', 'CDA Islamabad', 'Defence Housing Authority', 'Model Town Lahore', 'Johar Town Lahore'];
+const AREAS = ['Park View City Islamabad', 'DHA Islamabad', 'DHA Lahore', 'DHA Karachi', 'Bahria Town Islamabad', 'Bahria Town Rawalpindi', 'Bahria Town Lahore', 'Bahria Town Karachi', 'Gulberg Greens Islamabad', 'B-17 Multi Gardens', 'Capital Smart City'];
 
 function propForm(p) {
   let pm = null; const e = !!p; let pos = e && p.lat != null ? { lat: p.lat, lng: p.lng } : null;
@@ -314,7 +512,7 @@ function propForm(p) {
     onClose: () => pm && pm.remove(),
     async onSubmit(fd, close) {
       const price = readAmt(fd, 'price'), size = parseFloat(fd.get('size')) || 0, date = fd.get('date');
-      const o = { id: p?.id || uid(), name: fd.get('name').trim(), type: fd.get('type'), city: fd.get('city').trim(), size, unit: fd.get('unit'), purchaseDate: date, price, notes: fd.get('notes').trim(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, history: p?.history || [] };
+      const o = { id: p?.id || uid(), name: fd.get('name').trim(), type: fd.get('type'), city: fd.get('city').trim(), size, unit: fd.get('unit') || 'marla', purchaseDate: date, price, notes: fd.get('notes').trim(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, history: p?.history || [], photoId: p?.photoId || null, widthFt: p?.widthFt || null, depthFt: p?.depthFt || null, roadSide: p?.roadSide || 'S' };
       if (e) { const i = o.history.find(h => h.init); if (i) { i.d = date; i.v = price; } else o.history.push({ d: date, v: price, init: true }); }
       else { o.history = [{ d: date, v: price, init: true }]; const cv = readAmt(fd, 'value', false); if (cv != null && Math.round(cv) !== Math.round(price)) o.history.push({ d: todayStr() > date ? todayStr() : date, v: cv }); }
       await DB.put('props', o); close(); toast(e ? 'Property updated' : 'Property added'); await refresh(); if (!e) location.hash = '#/property/' + o.id;
@@ -388,7 +586,8 @@ function itemForm(pl, it) {
 const toB64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
 async function exportAll() {
   const docs = []; for (const d of S.docs) { const b = await DB.get('blobs', d.id); docs.push({ ...d, data: b ? await toB64(b.blob) : null }); }
-  const out = { app: 'property-tracker', version: 1, exported: new Date().toISOString(), props: S.props, expenses: S.expenses, plans: S.plans, docs, settings: { cur: ST.cur, override: ST.override } };
+  const photos = []; for (const pr of S.props) { if (!pr.photoId) continue; const b = await DB.get('blobs', pr.photoId); if (b) photos.push({ id: pr.photoId, data: await toB64(b.blob) }); }
+  const out = { app: 'property-tracker', version: 2, exported: new Date().toISOString(), props: S.props, expenses: S.expenses, plans: S.plans, docs, photos, settings: { cur: ST.cur, override: ST.override } };
   const blob = new Blob([JSON.stringify(out)], { type: 'application/json' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = `property-tracker-backup-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Backup downloaded');
 }
@@ -401,6 +600,7 @@ function importAll() {
       for (const s of STORES) await DB.clear(s);
       for (const p of j.props) await DB.put('props', p); for (const e of j.expenses || []) await DB.put('expenses', e); for (const p of j.plans || []) await DB.put('plans', p);
       for (const d of j.docs || []) { const { data, ...m } = d; await DB.put('docs', m); if (data) await DB.put('blobs', { id: d.id, blob: await (await fetch(data)).blob() }); }
+      for (const ph of j.photos || []) { if (ph.data) await DB.put('blobs', { id: ph.id, blob: await (await fetch(ph.data)).blob() }); }
       if (j.settings) { ST.cur = j.settings.cur || ST.cur; ST.override = j.settings.override || ST.override; saveST(); }
       toast('Backup restored'); await refresh();
     } catch { toast('That file is not a valid backup'); }
@@ -428,7 +628,7 @@ let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; const i = $('#inst'); if (i) i.hidden = false; });
 const ACT = {
   addProp: () => propForm(), editProp: d => propForm(propOf(d.id)), updVal: d => valueForm(propOf(d.id)),
-  async delProp(d) { const p = propOf(d.id); if (!await confirmBox(`Delete "${p.name}" and all its expenses, documents and plans from this device?`)) return; for (const s of ['expenses', 'docs', 'plans']) for (const x of S[s].filter(x => x.propId === p.id)) { await DB.del(s, x.id); if (s === 'docs') await DB.del('blobs', x.id); } await DB.del('props', p.id); location.hash = '#/properties'; toast('Deleted'); refresh(); },
+  async delProp(d) { const p = propOf(d.id); if (!await confirmBox(`Delete "${p.name}" and all its expenses, documents and plans from this device?`)) return; for (const s of ['expenses', 'docs', 'plans']) for (const x of S[s].filter(x => x.propId === p.id)) { await DB.del(s, x.id); if (s === 'docs') await DB.del('blobs', x.id); } if (p.photoId) await DB.del('blobs', p.photoId); await DB.del('props', p.id); location.hash = '#/properties'; toast('Deleted'); refresh(); },
   async delVal(d) { const p = propOf(d.id); p.history = p.history.filter(h => !(h.d === d.d && String(h.v) === d.v)); await DB.put('props', p); refresh(); },
   addExp: d => expForm(d.id), editExp(d) { const e = S.expenses.find(x => x.id === d.id); expForm(e.propId, e); },
   addDoc: d => docForm(d.id), viewDoc: d => viewDoc(d.id), addPlan: d => planForm(propOf(d.id)),
@@ -439,6 +639,9 @@ const ACT = {
   setOv(d) { const v = parseFloat($('#ov-' + d.c).value); if (!(v > 0)) return toast('Enter PKR per 1 ' + d.c); ST.override[d.c] = v; saveST(); render(); toast(d.c + ' rate set'); },
   clrOv(d) { ST.override[d.c] = null; saveST(); render(); },
   async refreshRates() { toast('Refreshing…'); const ok = await refreshRates(true); toast(ok ? 'Rates updated' : 'Could not reach rate service'); render(); },
+  async saveDims(d) { const p = propOf(d.id); const w = parseFloat($('#pw')?.value), de = parseFloat($('#pd')?.value); if (!(w > 0 && de > 0)) return toast('Enter width and depth in feet'); p.widthFt = w; p.depthFt = de; p.roadSide = $('#pr')?.value || 'S'; await DB.put('props', p); toast('Plot updated'); refresh(); },
+  async setPhoto(d) { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const p = propOf(d.id); if (p.photoId) await DB.del('blobs', p.photoId); const id = uid(); await DB.put('blobs', { id, blob: f }); p.photoId = id; await DB.put('props', p); toast('Photo saved'); refresh(); }; inp.click(); },
+  async clrPhoto(d) { const p = propOf(d.id); if (p.photoId) await DB.del('blobs', p.photoId); p.photoId = null; await DB.put('props', p); refresh(); },
   export: exportAll, import: importAll, setPin,
   async rmPin() { if (await confirmBox('Remove the PIN lock?', 'Remove')) { ST.pinHash = ST.pinSalt = null; saveST(); render(); } },
   async wipe() { if (await confirmBox('This permanently erases all properties, documents and plans on this device. Export a backup first if unsure.', 'Erase everything')) { for (const s of STORES) await DB.clear(s); await refresh(); toast('All data erased'); } },
@@ -452,7 +655,7 @@ $('#lockbtn').onclick = lockNow;
 (async function () {
   try { await DB.open(); await loadAll(); } catch (e) { $('#view').innerHTML = '<div class="card empty"><h2>Storage unavailable</h2><p>This browser blocked local storage, so the app cannot save data. Try a normal (non-private) window.</p></div>'; return; }
   navigator.storage?.persist?.();
-  render(); lockNow();
+  render(); lockNow(); bindSwipe();
   refreshRates().then(() => render());
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
