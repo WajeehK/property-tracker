@@ -362,18 +362,20 @@ function tabIndex() {
   const h = location.hash.replace(/^#\/?/, '').split('/')[0] || '';
   return { '': 0, properties: 1, property: 1, map: 1, ai: 2, plans: 3, settings: 4 }[h] ?? 0;
 }
+function tabKey() {
+  const h = location.hash.replace(/^#\/?/, '').split('/')[0] || '';
+  return { '': 'home', properties: 'properties', property: 'properties', map: 'properties', ai: 'ai', plans: 'plans', settings: 'settings' }[h] || 'home';
+}
 function renderNav() {
-  const i = tabIndex();
-  const nav = $('#nav');
-  if (!nav.querySelector('a')) nav.insertAdjacentHTML('beforeend', NAV.map(([href, l, ic], k) => `<a href="${href}" data-i="${k}"><svg viewBox="0 0 24 24">${IC[ic]}</svg>${l}</a>`).join(''));
-  $$('a', nav).forEach((el, k) => el.classList.toggle('on', k === i));
-  Motion.sync(i);
+  const k = tabKey();
+  $$('#dock a').forEach(a => a.classList.toggle('on', a.dataset.v === k));
+  Motion.sync(k);
 }
 function bindSwipe() {
   if (bindSwipe.on) return; bindSwipe.on = true;
   const root = $('#col'), HREF = ['#/', '#/properties', '#/ai', '#/plans', '#/settings'];
   let x0 = 0, y0 = 0, t0 = 0, track = false, horiz = false, from = 0, lastX = 0;
-  const ignore = ev => ev.target.closest('.map, .leaflet-container, .viz-hero, .viz-mini, canvas, input, textarea, select, .tabs, .sheet, #nav, .seg, .chart, .chat-composer, .md-t, #lock, #modal-root, .drawer');
+  const ignore = ev => ev.target.closest('.map, .leaflet-container, .viz-hero, .viz-mini, canvas, input, textarea, select, .tabs, .sheet, #dock, .seg, .chart, .chat-composer, .md-t, #lock, #modal-root, .drawer');
   root.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse' || ignore(ev) || ev.isPrimary === false) return; x0 = lastX = ev.clientX; y0 = ev.clientY; t0 = Date.now(); track = true; horiz = false; from = tabIndex(); }, { passive: true });
   root.addEventListener('pointermove', ev => {
     if (!track) return; const dx = ev.clientX - x0, dy = ev.clientY - y0;
